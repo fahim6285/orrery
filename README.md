@@ -1,22 +1,22 @@
-# Earth Atlas
+# Orrery
 
-An interactive 3D globe of the Earth with real imagery, borders, rivers, railways, highways, airports, cities and live day and night.
+An interactive 3D model of the Solar System, nearby stars and the Milky Way, with moons, spacecraft and newly found exoplanets.
 
-![Earth Atlas preview](docs/preview.png)
+![Orrery preview](docs/preview.png)
 
 Free and open source (MIT). Made by [Fahimuddin Shaik](https://github.com/fahim6285) and dedicated to students, teachers and curious minds everywhere.
 
 ## What you can do
 
-- Real satellite imagery with terrain relief, clouds and live day and night lighting.
-- Switchable map layers: countries, states and provinces, rivers and lakes, railways, major highways, India districts, airports, and cities and towns.
-- Search for a city, district or airport and fly to it.
-- Click anywhere on the globe to read its latitude and longitude and the nearest named places.
+- The eight planets, the Sun, the asteroid belt and major moons (Moon, Phobos, Deimos, Io, Europa, Ganymede, Callisto, Titan and more) with real surface imagery.
+- Time controls from paused to ten years per second, so you can watch orbits unfold.
+- Solar System, Galaxy and Nearby stars views, plus Earth-like exoplanet worlds you can pick from the list.
+- Earth with country borders and place names, a spacecraft layer, and a "What’s new" panel.
 - Works with mouse, touch and keyboard.
 
 ## Run it on your computer
 
-You need a modern browser (Chrome, Edge, Firefox or Safari) and about 9 MB of disk space. Pick whichever option is easiest for you.
+You need a modern browser (Chrome, Edge, Firefox or Safari) and about 11 MB of disk space. Pick whichever option is easiest for you.
 
 **Option 1: one click (needs Python 3, which most computers already have)**
 
@@ -35,16 +35,18 @@ npx serve
 
 **Option 3: host it for free on GitHub Pages**
 
-Fork this repository, open **Settings > Pages**, choose the `main` branch and the root folder, and save. Your copy goes live at `https://<your-username>.github.io/earth-atlas/`.
+Fork this repository, open **Settings > Pages**, choose the `main` branch and the root folder, and save. Your copy goes live at `https://<your-username>.github.io/orrery/`.
 
 **Why not just double-click `index.html`?** Browsers block local image and data files opened straight from disk, so the scene would load blank. A local server (any option above) fixes this. Nothing is installed and nothing is sent anywhere.
 
 ## Controls
 
 - Drag to rotate, scroll or pinch to zoom.
-- Click the globe to read coordinates and nearby places.
-- H hides the interface.
+- Double-click empty space for the overview.
+- Arrow keys step through bodies.
+- H hides the interface, G opens the galaxy view, S shows nearby stars.
 
+The "What’s new" panel is a fixed snapshot written on 28 November 2026 and does not update by itself. Edit the `NEWS` list in `index.html` to refresh it.
 ## What is inside
 
 ```
@@ -57,7 +59,7 @@ start.sh        launcher for macOS and Linux
 docs/           preview image
 ```
 
-Everything needed, including three.js, is in this folder, so it runs fully offline.
+Everything needed, including three.js, is in this folder. The only optional online item is the Google Fonts stylesheet; without internet the app simply uses your system fonts.
 
 ## Customise it
 
