@@ -22,3 +22,8 @@ Orrery stands on the work of others. Thank you to everyone below. Files in tex/ 
 ## How to cite
 
 See CITATION.cff, or use the Cite this repository button on GitHub.
+
+## Fonts and news items
+
+- Fonts Bricolage Grotesque and JetBrains Mono are loaded from Google Fonts under the SIL Open Font Licence. https://fonts.google.com
+- The What is new panel summarises news from the NASA Exoplanet Archive (https://exoplanetarchive.ipac.caltech.edu/docs/exonews_archive.html), Astrobiology.com, Astronomy.com and IBTimes UK. Each item is a short summary in the author words with a link to the original article.
