@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Earth Atlas</title>
+<style>
+:root{--ink:#04060b;--panel:rgba(10,14,24,.78);--line:rgba(255,255,255,.12);--text:#e9eef7;--dim:#8d99ad;--amber:#ffb454;--cyan:#5ad1e6;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font:14px/1.45 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:10px;padding:12px 14px}
+#brand{left:16px;top:14px;width:290px}#brand h1{margin:0;font:700 20px var(--mono);letter-spacing:.02em}#brand span{font:400 11px var(--mono);color:var(--dim)}
+#search{width:100%;margin-top:10px;padding:8px 10px;border-radius:7px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font:13px system-ui}
+#results{margin-top:6px;max-height:170px;overflow:auto}
+#results button{all:unset;display:block;width:100%;box-sizing:border-box;padding:5px 8px;border-radius:6px;cursor:pointer;font:13px system-ui}
+#results button:hover,#results button:focus-visible{background:rgba(255,255,255,.09)}
+#results small{color:var(--dim);margin-left:6px}
+.lh{font:600 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:12px 0 6px}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btn{all:unset;box-sizing:border-box;padding:6px 10px;border-radius:6px;border:1px solid var(--line);font:600 12px var(--mono);cursor:pointer;color:var(--text);white-space:nowrap}
+.btn:hover{background:rgba(255,255,255,.07)}.btn:focus-visible{outline:2px solid var(--amber)}
+.btn[aria-pressed="true"]{background:var(--amber);border-color:var(--amber);color:#1a1205}
+#read{right:16px;top:14px;width:290px}#read h3{margin:0 0 4px;font:700 16px var(--mono)}#read p{margin:4px 0;color:var(--dim);font-size:12px}
+#read dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:8px 0 0;font-size:12px}#read dt{color:var(--dim);font-family:var(--mono);font-size:11px}#read dd{margin:0}
+#hud{left:16px;bottom:14px;font:400 11px/1.6 var(--mono);color:var(--dim);padding:8px 12px;pointer-events:none}#hud b{color:var(--text)}
+#hint{right:16px;bottom:14px;font:400 11px var(--mono);color:var(--dim);padding:8px 12px;pointer-events:none}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;font:600 11px var(--mono);color:#fff;text-shadow:0 0 4px #000,0 0 2px #000;white-space:nowrap;will-change:transform}
+.lab.ocean,.lab.sea{color:#8fc3ff;font-style:italic}.lab.sea{font-size:10px}
+.lab.cont{font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.lab.cty{font-size:10px;color:#ffe9b0}.lab.feat{color:#ff9d8a}
+.lab.dist{font-size:9px;color:#d9d9ff}.lab.apt{font-size:9px;color:#8be9ff}.lab.city{font-size:10px;color:#ffd27a}
+#boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--ink);z-index:9;font:600 12px var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--dim);transition:opacity .6s}#boot.gone{opacity:0;pointer-events:none}
+.hideui .panel{display:none}
+@media (max-width:760px){#read{top:auto;bottom:56px;right:8px;left:8px;width:auto}#brand{width:calc(100vw - 32px)}#hint,#hud{display:none}}
+</style></head><body>
+<canvas id="stage" aria-label="Interactive globe of the Earth. Drag to rotate, scroll to zoom, click for coordinates."></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div id="brand" class="panel"><h1>Earth Atlas</h1><span>Real imagery, borders, rivers, rails, airports</span>
+ <input id="search" type="search" placeholder="Search a city, district or airport" aria-label="Search places" autocomplete="off">
+ <div id="results"></div>
+ <div class="lh">Map layers</div><div class="btns" id="layers"></div>
+ <div class="lh">Light</div><div class="btns" id="light"></div></div>
+<aside id="read" class="panel" aria-live="polite"><h3>Click the globe</h3><p>Click anywhere to read its latitude and longitude and the nearest named places.</p></aside>
+<div id="hud" class="panel"></div>
+<div id="hint" class="panel">Drag to rotate · scroll to zoom · H hide interface</div>
+<div id="boot">Loading Earth</div>
+<script src="lib/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+var R=1,KM=6371,canvas=document.getElementById('stage');
+var renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;renderer.setClearColor(0x04060b,1);
+var scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(45,1,0.0005,200);
+function dirOf(lat,lon){var p=lat*Math.PI/180,q=lon*Math.PI/180;return new THREE.Vector3(Math.cos(p)*Math.cos(q),Math.sin(p),-Math.cos(p)*Math.sin(q));}
+/* stars */
+(function(){var n=2500,a=new Float32Array(n*3);for(var i=0;i<n;i++){var u=Math.random()*2-1,t=Math.random()*6.283,r=Math.sqrt(1-u*u);a[i*3]=r*Math.cos(t)*90;a[i*3+1]=u*90;a[i*3+2]=r*Math.sin(t)*90;}
+ var g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(a,3));scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0xffffff,size:1.4,sizeAttenuation:false,transparent:true,opacity:.8})));})();
+/* lights */
+var sun=new THREE.DirectionalLight(0xfff4e0,1.25),amb=new THREE.AmbientLight(0x0b1020,1);scene.add(sun,amb);
+/* Earth */
+var earth=new THREE.Mesh(new THREE.SphereGeometry(R,128,80),new THREE.MeshStandardMaterial({color:0x335577,roughness:1,metalness:0}));scene.add(earth);
+var TL=new THREE.TextureLoader(),MAXA=renderer.capabilities.getMaxAnisotropy();
+function ld(u,srgb,cb){TL.load(u,function(t){if(srgb)t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXA;cb(t);document.getElementById('boot').classList.add('gone');},undefined,function(){});}
+var em=earth.material;
+var detailCv=document.createElement('canvas');detailCv.width=detailCv.height=256;
+(function(){var g=detailCv.getContext('2d'),im=g.createImageData(256,256),d=im.data,i,x,y,v;
+ function h(a,b){var n=Math.sin(a*127.1+b*311.7)*43758.5453;return n-Math.floor(n);}
+ function sm(a,b,sc){var xi=Math.floor(a*sc),yi=Math.floor(b*sc),fx=a*sc-xi,fy=b*sc-yi;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+  function hh(p,q){return h(((p%sc)+sc)%sc,((q%sc)+sc)%sc);}
+  return (hh(xi,yi)*(1-fx)+hh(xi+1,yi)*fx)*(1-fy)+(hh(xi,yi+1)*(1-fx)+hh(xi+1,yi+1)*fx)*fy;}
+ for(y=0;y<256;y++)for(x=0;x<256;x++){v=.5*sm(x/256,y/256,8)+.3*sm(x/256,y/256,16)+.2*sm(x/256,y/256,32);i=(y*256+x)*4;d[i]=d[i+1]=d[i+2]=v*255;d[i+3]=255;}
+ g.putImageData(im,0,0);})();
+var detailTex=new THREE.CanvasTexture(detailCv);detailTex.wrapS=detailTex.wrapT=THREE.RepeatWrapping;detailTex.anisotropy=8;
+var uClose={value:0};
+em.onBeforeCompile=function(sh){
+  sh.uniforms.uDetail={value:detailTex};sh.uniforms.uClose=uClose;
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uDetail;uniform float uClose;')
+   .replace('#include <map_fragment>','#include <map_fragment>\n#ifdef USE_MAP\n float dn=texture2D(uDetail,vUv*vec2(420.0,210.0)).r*0.6+texture2D(uDetail,vUv*vec2(1500.0,750.0)).r*0.4;diffuseColor.rgb*=mix(1.0,0.62+0.76*dn,uClose);\n#endif');
+};
+ld('tex/day.jpg',true,function(t){em.map=t;em.color.set(0xffffff);em.needsUpdate=true;});
+ld('tex/normal.jpg',false,function(t){em.normalMap=t;em.normalScale.set(.9,-.9);em.needsUpdate=true;});
+ld('tex/rough.jpg',false,function(t){em.roughnessMap=t;em.needsUpdate=true;});
+var lights=new THREE.Mesh(new THREE.SphereGeometry(R*1.002,96,56),new THREE.ShaderMaterial({
+ uniforms:{uMap:{value:null},uSun:{value:new THREE.Vector3(1,0,0)}},
+ vertexShader:'varying vec2 vUv;varying vec3 vN;void main(){vUv=uv;vN=normalize(normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+ fragmentShader:'uniform sampler2D uMap;uniform vec3 uSun;varying vec2 vUv;varying vec3 vN;void main(){float day=smoothstep(-0.12,0.18,dot(vN,uSun));vec3 c=texture2D(uMap,vUv).rgb;gl_FragColor=vec4(c*(1.0-day)*1.25,1.0);}',
+ transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(lights);
+ld('tex/night.jpg',false,function(t){lights.material.uniforms.uMap.value=t;});
+var atmo=new THREE.Mesh(new THREE.SphereGeometry(R*1.06,96,56),new THREE.ShaderMaterial({
+ uniforms:{uSun:{value:new THREE.Vector3(1,0,0)}},
+ vertexShader:'varying vec3 vN;varying vec3 vP;void main(){vN=normalize(mat3(modelMatrix)*normal);vP=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+ fragmentShader:'uniform vec3 uSun;varying vec3 vN;varying vec3 vP;void main(){vec3 v=normalize(cameraPosition-vP);float c=dot(-vN,v);float f=pow(smoothstep(0.0,0.34,c),3.0);float sd=dot(normalize(vP),uSun);float lit=smoothstep(-0.3,0.5,sd);vec3 col=mix(vec3(1.0,0.45,0.2),vec3(0.28,0.58,1.0),smoothstep(-0.05,0.4,sd));gl_FragColor=vec4(col*f*lit*1.1,f*lit);}',
+ transparent:true,side:THREE.BackSide,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(atmo);
+var haze=new THREE.Mesh(new THREE.SphereGeometry(R*1.012,96,56),new THREE.ShaderMaterial({
+ uniforms:{uSun:{value:new THREE.Vector3(1,0,0)}},
+ vertexShader:'varying vec3 vN;varying vec3 vP;void main(){vN=normalize(mat3(modelMatrix)*normal);vP=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+ fragmentShader:'uniform vec3 uSun;varying vec3 vN;varying vec3 vP;void main(){vec3 v=normalize(cameraPosition-vP);float f=pow(clamp(1.0-dot(vN,v),0.0,1.0),2.6);float sd=dot(normalize(vP),uSun);float lit=smoothstep(-0.2,0.45,sd);vec3 col=mix(vec3(1.0,0.5,0.25),vec3(0.35,0.62,1.0),smoothstep(-0.05,0.4,sd));gl_FragColor=vec4(col*f*lit*0.9,f*lit*0.9);}',
+ transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));scene.add(haze);
+var clouds=null;
+TL.load('tex/clouds.png',function(t){t.anisotropy=MAXA;clouds=new THREE.Mesh(new THREE.SphereGeometry(R*1.0035,128,72),new THREE.MeshStandardMaterial({map:t,transparent:true,opacity:.85,depthWrite:false,roughness:1,metalness:0}));scene.add(clouds);clouds.visible=!!lay.clouds;});
+/* sun position from UTC */
+var lightMode='live',simOffsetH=0;
+function sunDir(){
+  var d=new Date(Date.now()+simOffsetH*3600000),h=d.getUTCHours()+d.getUTCMinutes()/60+d.getUTCSeconds()/3600;
+  var start=Date.UTC(d.getUTCFullYear(),0,0),doy=Math.floor((d-start)/86400000);
+  var decl=-23.44*Math.cos(2*Math.PI*(doy+10)/365.25);
+  return dirOf(decl,(12-h)*15);
+}
+function applyLight(){
+  if(lightMode==='off'){atmo.material.uniforms.uSun.value.set(.6,.3,.7).normalize();haze.material.uniforms.uSun.value.copy(atmo.material.uniforms.uSun.value);sun.intensity=0;amb.intensity=1.25;amb.color.set(0xffffff);lights.visible=false;}
+  else{var sd=sunDir();sun.position.copy(sd).multiplyScalar(20);amb.intensity=1;amb.color.set(0x0b1020);sun.intensity=1.25;lights.visible=true;lights.material.uniforms.uSun.value.copy(sd);atmo.material.uniforms.uSun.value.copy(sd);haze.material.uniforms.uSun.value.copy(sd);}
+}
+/* layers */
+var LAYER_DEFS=[
+ {id:'borders',label:'Countries',files:['tex/borders.png'],on:true},
+ {id:'states',label:'States and provinces',files:['tex/states.png']},
+ {id:'water',label:'Rivers and lakes',files:['tex/lakes.png','tex/rivers.png']},
+ {id:'rail',label:'Railways',files:['tex/rail.png']},
+ {id:'roads',label:'Major highways',files:['tex/roads.png']},
+ {id:'india',label:'India districts',patch:'tex/india_districts.png'},
+ {id:'air',label:'Airports',pins:true},
+ {id:'cities',label:'Cities and towns',pins:true},
+ {id:'clouds',label:'Clouds',on:true,cloud:true},
+ {id:'names',label:'Names',on:true,names:true}
+];
+var lay={},layMeshes={},layLoaded={},PL=null,plLoading=false,pinObjs={};
+function mkBtn(label,pressed,fn){var b=document.createElement('button');b.className='btn';b.type='button';b.textContent=label;b.setAttribute('aria-pressed',pressed?'true':'false');b.addEventListener('click',fn);return b;}
+function renderLayers(){var h=document.getElementById('layers');h.innerHTML='';LAYER_DEFS.forEach(function(d){h.appendChild(mkBtn(d.label,!!lay[d.id],function(){setLayer(d.id,!lay[d.id]);}));});}
+var HOME={lat:14.22,lon:79.14,name:'Your location (near Rajampet, Andhra Pradesh)'};
+function goHome(){
+  ['india','cities','states'].forEach(function(id){if(!lay[id])setLayer(id,true);});
+  flyTo(HOME.lat,HOME.lon,.02);
+  var v=dirOf(HOME.lat,HOME.lon);marker.position.copy(v).multiplyScalar(1.002);marker.visible=true;
+  document.getElementById('read').innerHTML='<h3>'+HOME.name+'</h3><dl><dt>Latitude</dt><dd>'+HOME.lat+'\u00b0 N</dd><dt>Longitude</dt><dd>'+HOME.lon+'\u00b0 E</dd></dl><p>Saved from your phone at about 1 km accuracy. This page cannot read your live position, so it will not move if you do.</p>';
+}
+function renderLight(){var h=document.getElementById('light');h.innerHTML='';
+ h.appendChild(mkBtn('My location',false,goHome));
+ h.appendChild(mkBtn('Live day and night',lightMode==='live'&&simOffsetH===0,function(){lightMode='live';simOffsetH=0;applyLight();renderLight();}));
+ h.appendChild(mkBtn('+6 hours',false,function(){lightMode='live';simOffsetH+=6;applyLight();renderLight();}));
+ h.appendChild(mkBtn('Full daylight',lightMode==='off',function(){lightMode='off';applyLight();renderLight();}));}
+function loadPlaces(cb){
+  if(PL){cb&&cb();return;}if(plLoading)return;plLoading=true;
+  fetch('tex/places.json').then(function(r){return r.json();}).then(function(j){
+    PL=j;function dirs(a,la,lo){return a.map(function(r){return dirOf(r[la],r[lo]);});}
+    PL.cd=dirs(PL.cities,1,2);PL.ad=dirs(PL.airports,2,3);PL.dd=dirs(PL.districts,1,2);
+    function pts(d,col,size){var g=new THREE.BufferGeometry(),a=new Float32Array(d.length*3);d.forEach(function(v,i){a[i*3]=v.x*1.0015;a[i*3+1]=v.y*1.0015;a[i*3+2]=v.z*1.0015;});
+      g.setAttribute('position',new THREE.BufferAttribute(a,3));var o=new THREE.Points(g,new THREE.PointsMaterial({color:col,size:size,sizeAttenuation:false,transparent:true,depthWrite:false}));scene.add(o);return o;}
+    pinObjs.cities=pts(PL.cd,0xffd27a,2.8);pinObjs.air=pts(PL.ad,0x8be9ff,3.4);
+    pinObjs.cities.visible=!!lay.cities;pinObjs.air.visible=!!lay.air;cb&&cb();buildSearch();
+  }).catch(function(){plLoading=false;});
+}
+function setLayer(id,on){
+  lay[id]=on;if(id==='clouds'){if(clouds)clouds.visible=on;renderLayers();return;}var def=LAYER_DEFS.filter(function(d){return d.id===id;})[0],idx=LAYER_DEFS.indexOf(def);
+  if(def.pins){loadPlaces(function(){if(pinObjs[id])pinObjs[id].visible=!!lay[id];});if(pinObjs[id])pinObjs[id].visible=on;}
+  else if(def.patch&&on&&!layLoaded[id]){
+    layLoaded[id]=true;loadPlaces();
+    TL.load(def.patch,function(t){t.anisotropy=MAXA;
+      var b=[68,98,6,37.5],pS=(b[0]+180)/360*Math.PI*2,pL=(b[1]-b[0])/360*Math.PI*2,tS=(90-b[3])/180*Math.PI,tL=(b[3]-b[2])/180*Math.PI;
+      var m=new THREE.Mesh(new THREE.SphereGeometry(R*1.0012,128,128,pS,pL,tS,tL),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false}));
+      m.visible=!!lay[id];scene.add(m);layMeshes[id]=[m];});
+  }else if(def.files&&on&&!layLoaded[id]){
+    layLoaded[id]=true;layMeshes[id]=[];
+    def.files.forEach(function(u,k){TL.load(u,function(t){t.encoding=THREE.sRGBEncoding;t.anisotropy=MAXA;
+      var m=new THREE.Mesh(new THREE.SphereGeometry(R*(1.0005+k*.0002+idx*.00015),128,72),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false}));
+      m.visible=!!lay[id];scene.add(m);layMeshes[id].push(m);});});
+  }
+  if(layMeshes[id])layMeshes[id].forEach(function(m){m.visible=on;});
+  renderLayers();
+}
+/* camera: orbit around the centre; alt = height above the surface in Earth radii */
+var C={theta:-Math.atan2(0,1),phi:Math.PI/2-0.35,alt:2.4,wantAlt:2.4,t:null};
+C.theta=-1.4;
+function camPos(){var d=R+C.alt,sp=Math.sin(C.phi);return new THREE.Vector3(d*sp*Math.cos(C.theta),d*Math.cos(C.phi),d*sp*Math.sin(C.theta));}
+function flyTo(lat,lon,alt){C.t={theta:-lon*Math.PI/180,phi:Math.PI/2-lat*Math.PI/180,alt:alt};}
+var ptrs={},pinch0=0,alt0=0,moved=0,downAt=null;
+canvas.addEventListener('pointerdown',function(e){canvas.setPointerCapture(e.pointerId);ptrs[e.pointerId]={x:e.clientX,y:e.clientY};moved=0;downAt={x:e.clientX,y:e.clientY};C.t=null;canvas.style.cursor='grabbing';
+ var k=Object.keys(ptrs);if(k.length===2){var a=ptrs[k[0]],b=ptrs[k[1]];pinch0=Math.hypot(a.x-b.x,a.y-b.y);alt0=C.wantAlt;}});
+canvas.addEventListener('pointermove',function(e){var p=ptrs[e.pointerId];if(!p)return;var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ var k=Object.keys(ptrs);if(k.length===2){var a=ptrs[k[0]],b=ptrs[k[1]],d=Math.hypot(a.x-b.x,a.y-b.y);if(pinch0>0)C.wantAlt=Math.max(.003,Math.min(12,alt0*pinch0/Math.max(d,1)));return;}
+ moved+=Math.abs(dx)+Math.abs(dy);var sc=Math.min(1,.25+C.alt)*.0052;C.theta+=dx*sc;C.phi=Math.max(.05,Math.min(Math.PI-.05,C.phi-dy*sc));});
+function endP(e){delete ptrs[e.pointerId];canvas.style.cursor='grab';if(Object.keys(ptrs).length===0&&moved<5&&downAt)pick(e.clientX,e.clientY);}
+canvas.addEventListener('pointerup',endP);canvas.addEventListener('pointercancel',function(e){delete ptrs[e.pointerId];});
+canvas.addEventListener('wheel',function(e){e.preventDefault();C.t=null;C.wantAlt=Math.max(.003,Math.min(12,C.wantAlt*Math.exp(e.deltaY*.0013)));},{passive:false});
+/* picking and readout */
+var ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),marker=new THREE.Mesh(new THREE.SphereGeometry(.004,12,8),new THREE.MeshBasicMaterial({color:0xffb454,depthTest:false}));marker.renderOrder=9;marker.visible=false;scene.add(marker);
+function fmtLL(v,pos,neg){return Math.abs(v).toFixed(4)+'° '+(v>=0?pos:neg);}
+function nearest(arr,dirs,v,n){var best=[],i;for(i=0;i<dirs.length;i++){var d=Math.acos(Math.max(-1,Math.min(1,dirs[i].dot(v))))*KM;best.push([d,i]);}best.sort(function(a,b){return a[0]-b[0];});return best.slice(0,n);}
+function pick(x,y){
+  ndc.set(x/innerWidth*2-1,-(y/innerHeight)*2+1);ray.setFromCamera(ndc,camera);
+  var h=ray.intersectObject(earth,false);if(!h.length)return;
+  var v=h[0].point.clone().normalize(),lat=Math.asin(v.y)*180/Math.PI,lon=Math.atan2(-v.z,v.x)*180/Math.PI;
+  marker.position.copy(v).multiplyScalar(1.002);marker.visible=true;
+  var r=document.getElementById('read');
+  var html='<h3>'+fmtLL(lat,'N','S')+', '+fmtLL(lon,'E','W')+'</h3><dl>';
+  function row(a,b){html+='<dt>'+a+'</dt><dd>'+b+'</dd>';}
+  function finish(){r.innerHTML=html+'</dl><p>Positions come from the map data, rounded. This is a reference view, not a navigation tool.</p>';}
+  r.innerHTML=html+'</dl><p>Looking up nearby places…</p>';
+  loadPlaces(function(){
+    var c=nearest(PL.cities,PL.cd,v,2);c.forEach(function(q,k){var p=PL.cities[q[1]];row(k?'Next city':'Nearest city',p[0]+', '+p[4]+' · '+Math.round(q[0])+' km');});
+    var a=nearest(PL.airports,PL.ad,v,1)[0];if(a)row('Nearest airport',(PL.airports[a[1]][0]||'')+' '+PL.airports[a[1]][1]+' · '+Math.round(a[0])+' km');
+    var b=PL.indiaBox;if(lat>b[2]&&lat<b[3]&&lon>b[0]&&lon<b[1]){var d=nearest(PL.districts,PL.dd,v,1)[0];if(d)row('Nearest district centre',PL.districts[d[1]][0]+', '+PL.districts[d[1]][3]+' · '+Math.round(d[0])+' km');}
+    finish();
+  });
+}
+/* search */
+var searchIdx=[];
+function buildSearch(){
+  searchIdx=[];
+  PL.cities.forEach(function(c){searchIdx.push({n:c[0],s:c[4],lat:c[1],lon:c[2],alt:.03,k:'city'});});
+  PL.airports.forEach(function(a){searchIdx.push({n:(a[0]?a[0]+' · ':'')+a[1],s:'airport',lat:a[2],lon:a[3],alt:.012,k:'air'});});
+  PL.districts.forEach(function(d){searchIdx.push({n:d[0],s:d[3]+' district',lat:d[1],lon:d[2],alt:.05,k:'dist'});});
+}
+var sIn=document.getElementById('search'),sRes=document.getElementById('results');
+sIn.addEventListener('focus',function(){loadPlaces();});
+sIn.addEventListener('input',function(){
+  var q=sIn.value.trim().toLowerCase();sRes.innerHTML='';if(q.length<2||!searchIdx.length)return;
+  var out=[];for(var i=0;i<searchIdx.length&&out.length<8;i++){if(searchIdx[i].n.toLowerCase().indexOf(q)>-1)out.push(searchIdx[i]);}
+  out.forEach(function(o){var b=document.createElement('button');b.innerHTML=o.n.replace(/</g,'&lt;')+'<small>'+o.s.replace(/</g,'&lt;')+'</small>';b.addEventListener('click',function(){flyTo(o.lat,o.lon,o.alt);setLayer(o.k==='city'?'cities':(o.k==='air'?'air':'india'),true);sRes.innerHTML='';});sRes.appendChild(b);});
+});
+/* labels */
+var labelHost=document.getElementById('labels');
+var PLACES=[
+ ['Africa',2,20,'cont'],['Asia',45,90,'cont'],['Europe',52,15,'cont'],['North America',48,-100,'cont'],['South America',-15,-60,'cont'],['Australia',-25,134,'cont'],['Antarctica',-80,0,'cont'],
+ ['Pacific Ocean',0,-140,'ocean'],['Atlantic Ocean',5,-30,'ocean'],['Indian Ocean',-20,80,'ocean'],['Arctic Ocean',85,0,'ocean'],['Southern Ocean',-62,100,'ocean'],
+ ['Mediterranean Sea',35,18,'sea'],['Caribbean Sea',15,-75,'sea'],['Bay of Bengal',15,88,'sea'],['Arabian Sea',15,65,'sea'],['South China Sea',12,114,'sea'],
+ ['Mariana Trench, 10.9 km deep',11.3,142.2,'feat'],['Himalaya',28,85,'feat'],['Mid-Atlantic Ridge',25,-45,'feat'],
+ ['India',22,79,'cty'],['China',35,103,'cty'],['USA',39,-98,'cty'],['Canada',58,-105,'cty'],['Brazil',-10,-52,'cty'],['Russia',60,95,'cty'],['Indonesia',-2,115,'cty'],['Pakistan',30,70,'cty'],['Saudi Arabia',24,45,'cty'],['Egypt',26,30,'cty'],['South Africa',-29,24,'cty'],['Nigeria',9,8,'cty'],['Mexico',24,-102,'cty'],['Argentina',-36,-65,'cty'],['France',46,2,'cty'],['Germany',51,10,'cty'],['United Kingdom',54,-2,'cty'],['Spain',40,-4,'cty'],['Italy',42,12,'cty'],['Turkey',39,35,'cty'],['Iran',32,54,'cty'],['Japan',36,138,'cty'],['Ethiopia',9,40,'cty'],['DR Congo',-3,23,'cty'],['Algeria',28,3,'cty'],['Kazakhstan',48,67,'cty'],['Greenland',72,-40,'cty'],['Sri Lanka',7.5,80.7,'cty'],['Bangladesh',24,90,'cty'],['Nepal',28.4,84,'cty'],['Afghanistan',33.5,66,'cty'],['Thailand',15,101,'cty'],['Vietnam',15,108,'cty'],['Philippines',12,122,'cty'],['Colombia',4,-73,'cty'],['Peru',-9,-75,'cty'],['Chile',-33,-71,'cty'],['Kenya',0.5,38,'cty'],['Mongolia',46.5,103,'cty']
+];
+var placeEls=PLACES.map(function(p){var e=document.createElement('div');e.className='lab '+p[3];e.textContent=p[0];e.style.display='none';labelHost.appendChild(e);return {el:e,type:p[3],dir:dirOf(p[1],p[2])};});
+var pinPool=[];for(var pi=0;pi<80;pi++){var pe=document.createElement('div');pe.className='lab';pe.style.display='none';labelHost.appendChild(pe);pinPool.push(pe);}
+var tmp=new THREE.Vector3(),pw=new THREE.Vector3();
+function proj(el,v){tmp.copy(v).project(camera);if(tmp.z>1||tmp.z<-1){el.style.visibility='hidden';return;}el.style.visibility='visible';el.style.transform='translate('+((tmp.x*.5+.5)*innerWidth).toFixed(1)+'px,'+((-tmp.y*.5+.5)*innerHeight).toFixed(1)+'px) translate(-50%,0)';}
+function updateLabels(){
+  var cp=camera.position,namesOn=!!lay.names,alt=C.alt;
+  placeEls.forEach(function(p){
+    var lim=p.type==='cty'?.45:(p.type==='feat'?.9:(p.type==='sea'?.8:(p.type==='ocean'?3:6)));
+    if(!namesOn||alt>lim||p.dir.dot(cp)<R*1.02*(R)){p.el.style.display='none';return;}
+    p.el.style.display='block';pw.copy(p.dir).multiplyScalar(R*1.002);proj(p.el,pw);});
+  var used=0;
+  if(namesOn&&PL&&(lay.cities||lay.air||lay.india)){
+    var maxN=alt<.05?64:(alt<.3?46:28),cells={},W=innerWidth,Hh=innerHeight;
+    var add=function(dir,text,cls){
+      if(used>=maxN)return;if(dir.dot(cp)<R*1.0)return;
+      pw.copy(dir).multiplyScalar(R*1.003);tmp.copy(pw).project(camera);if(tmp.z>1||Math.abs(tmp.x)>1.05||Math.abs(tmp.y)>1.05)return;
+      var key=Math.floor((tmp.x*.5+.5)*W/84)+','+Math.floor((-tmp.y*.5+.5)*Hh/22);if(cells[key])return;cells[key]=1;
+      var el=pinPool[used++];el.className='lab '+cls;el.textContent=text;el.style.display='block';proj(el,pw);};
+    if(lay.india&&alt<.22)PL.districts.forEach(function(d,i){add(PL.dd[i],d[0],'dist');});
+    if(lay.cities&&alt<1.6)for(var i=0;i<PL.cities.length;i++){if(PL.cities[i][3]<(alt<.06?150000:(alt<.25?600000:1500000)))break;add(PL.cd[i],PL.cities[i][0],'city');}
+    if(lay.air&&alt<.6)PL.airports.forEach(function(a,i){if(a[4]==='major'||alt<.15)add(PL.ad[i],a[0]||a[1],'apt');});
+  }
+  for(var k=used;k<pinPool.length;k++)pinPool[k].style.display='none';
+}
+/* loop */
+function resize(){var w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);
+var last=performance.now(),hud=document.getElementById('hud');
+function frame(now){
+  var dt=Math.min(.05,(now-last)/1000);last=now;
+  if(C.t){var k=1-Math.exp(-dt*3.2),dth=C.t.theta-C.theta;dth=Math.atan2(Math.sin(dth),Math.cos(dth));C.theta+=dth*k;C.phi+=(C.t.phi-C.phi)*k;C.wantAlt+=(C.t.alt-C.wantAlt)*k;if(Math.abs(dth)<.002&&Math.abs(C.t.phi-C.phi)<.002&&Math.abs(C.t.alt-C.wantAlt)<.002)C.t=null;}
+  C.alt+=(C.wantAlt-C.alt)*(1-Math.exp(-dt*6));
+  camera.position.copy(camPos());camera.lookAt(0,0,0);camera.near=Math.max(.0002,C.alt*.2);camera.updateProjectionMatrix();
+  if(lightMode==='live'&&(now%2000<40))applyLight();
+  uClose.value=Math.max(0,Math.min(1,(.12-C.alt)/.1));if(clouds)clouds.rotation.y+=dt*.0006;marker.scale.setScalar(Math.max(.01,C.alt*1.1));renderer.render(scene,camera);updateLabels();
+  var lat=90-C.phi*180/Math.PI,lon=-C.theta*180/Math.PI;lon=((lon+540)%360)-180;
+  hud.innerHTML='Centre <b>'+Math.abs(lat).toFixed(2)+'°'+(lat>=0?'N':'S')+' '+Math.abs(lon).toFixed(2)+'°'+(lon>=0?'E':'W')+'</b><br>Height <b>'+Math.round(C.alt*KM).toLocaleString()+' km</b> above the surface';
+  requestAnimationFrame(frame);
+}
+addEventListener('keydown',function(e){if(/INPUT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='h'||e.key==='H')document.body.classList.toggle('hideui');});
+resize();applyLight();renderLight();(function(){var sd=sunDir(),la=Math.asin(sd.y),lo=Math.atan2(-sd.z,sd.x);C.theta=-lo;C.phi=Math.PI/2-la*.6;})();
+LAYER_DEFS.forEach(function(d){if(d.on){if(d.names||d.cloud)lay[d.id]=true;else setLayer(d.id,true);}});renderLayers();
+setTimeout(function(){document.getElementById('boot').classList.add('gone');},2500);
+requestAnimationFrame(frame);
+})();
+</script></body></html>
