@@ -6,6 +6,8 @@ An interactive 3D model of the Solar System, nearby stars and the Milky Way, wit
 
 **Live demo: [fahim6285.github.io/orrery](https://fahim6285.github.io/orrery/)** (opens in any modern browser, nothing to install)
 
+**Install it as an app:** open the live demo in Chrome, Edge or Safari and choose *Install app* (or *Add to Home Screen* on a phone). After the first visit it also works offline.
+
 Free and open source (MIT). Made by [Fahimuddin Shaik](https://github.com/fahim6285) and dedicated to students, teachers and curious minds everywhere.
 
 ## What you can do
@@ -48,11 +50,12 @@ Fork this repository, open **Settings > Pages**, choose the `main` branch and th
 - Arrow keys step through bodies.
 - H hides the interface, G opens the galaxy view, S shows nearby stars.
 
-The "What’s new" panel is a fixed snapshot written on 28 November 2026 and does not update by itself. Edit the `NEWS` list in `index.html` to refresh it.
+The "What’s new" panel is a fixed snapshot written on 30 November 2026 and does not update by itself. Edit the `NEWS` list in `index.html` to refresh it.
 ## What is inside
 
 ```
 index.html      the whole app (HTML, CSS and JavaScript in one file)
+manifest.webmanifest, sw.js, icons/   install and offline support (PWA)
 lib/            three.js r128 (MIT), bundled so the app works offline
 tex/            textures, map layers and place data
 run.py          tiny local server that opens the app for you
