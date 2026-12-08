@@ -4,6 +4,8 @@ An interactive 3D model of the Solar System, nearby stars and the Milky Way, wit
 
 ![Orrery preview](docs/preview.png)
 
+![Saturn and its moons in Orrery](docs/saturn.jpg)
+
 **Live demo: [fahim6285.github.io/orrery](https://fahim6285.github.io/orrery/)** (opens in any modern browser, nothing to install)
 
 **Install it as an app:** open the live demo in Chrome, Edge or Safari and choose *Install app* (or *Add to Home Screen* on a phone). After the first visit it also works offline.
