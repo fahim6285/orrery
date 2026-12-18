@@ -917,6 +917,73 @@ function newWorld(preset){
 }
 function showExo(id){for(var i=0;i<EXO.length;i++){if(EXO[i].id===id){newWorld(EXO[i]);return;}}}
 
+/* ---------- black hole: Sagittarius A*, light traced through Schwarzschild space ---------- */
+var BH_INFO={id:'sgra',kind:'Supermassive black hole · centre of the Milky Way',
+  blurb:'The black hole at the heart of our galaxy. Stars whip around it, and in 2022 the Event Horizon Telescope imaged the glowing ring of gas around it. Drag to orbit and scroll to zoom: the picture here is a simulation of light bending around it.',
+  facts:[['Distance','about 27,000 light-years (Sagittarius)'],['Mass','about 4.3 million Suns'],['Event horizon radius','about 12.7 million km, 18 Sun radii (calculated from its mass)'],['Star S2 orbit','16 years around it'],['First imaged','May 2022, Event Horizon Telescope']],
+  note:'Distance, mass and the star’s orbit come from published measurements (GRAVITY, ESO). The picture is a simulation: light is traced through the curved space of a non-spinning black hole around an illustrative thin disk. The real image is a blurry ring made by radio telescopes.'};
+var BH_M87={id:'m87',name:'M87*',kind:'Supermassive black hole · galaxy Messier 87',
+  blurb:'The first black hole ever imaged. It sits in the giant galaxy Messier 87 and is thousands of times heavier than the one in our own galaxy. Its ring of glowing gas was captured by the Event Horizon Telescope in 2019. Drag to orbit and scroll to zoom: the picture here is a simulation of light bending around it.',
+  facts:[['Distance','about 55 million light-years (Virgo)'],['Mass','about 6.5 billion Suns'],['Event horizon','just under 40 billion km across'],['Spin','clockwise, as seen from Earth'],['First imaged','April 2019, Event Horizon Telescope']],
+  note:'Distance, mass, size and spin come from the Event Horizon Telescope results. The picture is a simulation: light is traced through the curved space of a non-spinning black hole around an illustrative thin disk, so it is sharper than the real radio image, which is a blurry ring.',dir:-1,phi:.62};
+BH_INFO.name='Sagittarius A*';BH_INFO.dir=1;BH_INFO.phi=1.4;
+var bhScene=new THREE.Scene(),bhCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+var bhMat=new THREE.ShaderMaterial({
+  uniforms:{uCam:{value:new THREE.Vector3()},uR:{value:new THREE.Vector3(1,0,0)},uU:{value:new THREE.Vector3(0,1,0)},uF:{value:new THREE.Vector3(0,0,-1)},uTan:{value:.466},uAsp:{value:1},uTime:{value:0},uDir:{value:1},uSky:{value:sky.material.map}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:[
+'precision highp float;',
+'uniform vec3 uCam;uniform vec3 uR;uniform vec3 uU;uniform vec3 uF;uniform float uTan;uniform float uAsp;uniform float uTime;uniform float uDir;uniform sampler2D uSky;varying vec2 vUv;',
+'float h31(vec3 p){p=fract(p*0.3183099+.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}',
+'float vn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);',
+' return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}',
+'float fbm(vec3 p){float a=.5,s=0.;for(int i=0;i<3;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}',
+'vec3 bg(vec3 d){',
+' float th=acos(clamp(d.y,-1.,1.));float ph=atan(d.z,-d.x);if(ph<0.)ph+=6.2831853;',
+' vec3 c=texture2D(uSky,vec2(ph/6.2831853,1.-th/3.1415927)).rgb*.3;',
+' for(int L=0;L<2;L++){float S=60.+90.*float(L);vec3 p=d*S;vec3 id=floor(p);vec3 f=fract(p);float h=h31(id+float(L)*17.3);',
+'  if(h>.93){vec3 cc=vec3(h31(id+3.1),h31(id+7.7),h31(id+11.3))*.6+.2;float dd=length(f-cc);',
+'   float b=smoothstep(.14,0.,dd)*(h-.93)/.07;vec3 tc=mix(vec3(1.,.82,.62),vec3(.72,.82,1.),h31(id+5.5));c+=b*tc*(1.9-.7*float(L));}}',
+' return c;}',
+'vec3 ramp(float t){t=clamp(t,0.,1.);vec3 a=vec3(.9,.18,.04),b=vec3(1.,.62,.22),c=vec3(1.,.9,.7),d=vec3(.85,.92,1.);',
+' if(t<.4)return mix(a,b,t/.4);if(t<.75)return mix(b,c,(t-.4)/.35);return mix(c,d,(t-.75)/.25);}',
+'void main(){',
+' vec2 q=vUv*2.-1.;vec3 rd=normalize(uF+q.x*uTan*uAsp*uR+q.y*uTan*uU);vec3 pos=uCam,v=rd;',
+' float RMAX=60.,RIN=3.,ROUT=13.;',
+' float r0=length(pos);vec3 cr=cross(pos,v);float b=length(cr);',
+' bool escaped=false;vec3 col=vec3(0.);float tr=1.;',
+' if(r0>RMAX){float tca=-dot(pos,v);if(tca<0.||b>RMAX){escaped=true;}else{pos=pos+v*(tca-sqrt(RMAX*RMAX-b*b));}}',
+' cr=cross(pos,v);float h2=dot(cr,cr);',
+' if(!escaped){for(int i=0;i<420;i++){',
+'  float r=length(pos);if(r<1.){break;}',
+'  if(r>RMAX&&dot(pos,v)>0.){escaped=true;break;}',
+'  float dt=clamp(.07*r,.03,2.5);',
+'  vec3 acc=-1.5*h2*pos/(r*r*r*r*r);v+=acc*dt;vec3 np=pos+v*dt;',
+'  if(pos.y*np.y<0.){float t=pos.y/(pos.y-np.y);vec3 hp=mix(pos,np,t);float rr=length(hp.xz);',
+'   if(rr>RIN&&rr<ROUT){',
+'    float beta=sqrt(.5/(rr-1.));vec3 vph=normalize(vec3(-hp.z,0.,hp.x))*uDir;float gam=1./sqrt(1.-beta*beta);',
+'    float D=1./(gam*(1.+beta*dot(vph,normalize(v))));float gz=sqrt(max(1.-1./length(hp),.02));float g=D*gz;',
+'    float ang=atan(hp.z,hp.x);float a2=ang-uDir*uTime*.1*pow(rr/3.,-1.5);',
+'    float n=fbm(vec3(cos(a2)*1.6,sin(a2)*1.6,rr*3.2));',
+'    float edge=smoothstep(RIN,RIN+.5,rr)*(1.-smoothstep(7.5,ROUT,rr));',
+'    float T=pow(RIN/rr,.75);float I=pow(RIN/rr,2.6)*(.35+1.3*n);',
+'    vec3 em=ramp(T*g*.95)*I*pow(g,3.)*2.4;',
+'    float al=clamp((.3+.7*n)*edge,0.,1.);col+=tr*em*al;tr*=(1.-al*.85);',
+'   }}',
+'  pos=np;}}',
+' if(escaped){vec3 dd=normalize(v);col+=tr*bg(dd);}',
+' col=1.-exp(-col*1.15);col=pow(col,vec3(.4545));gl_FragColor=vec4(col,1.);}'
+].join('\n'),
+  depthTest:false,depthWrite:false});
+bhScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),bhMat));
+function showBH(info){info=info||BH_INFO;
+  clearGroup(worldGroup);moonsW=[];
+  var holder=new THREE.Object3D();worldGroup.add(holder);
+  world={cloudMul:1,name:info.name,T:{t:'Black hole',blurb:''},vr:8,rE:1,seed:1,mesh:holder,clouds:null,starPos:new THREE.Vector3(-1,.28,-.6).normalize().multiplyScalar(420),moons:0,facts:[],exo:BH_INFO,terr:false,bh:true};
+  world.exo=info;bhMat.uniforms.uDir.value=info.dir;
+  setMode('world');
+}
+
 /* ---------- labels ---------- */
 var labelHost=document.getElementById('labels');
 BODIES.forEach(function(b){var e=document.createElement('div');e.className='lab';e.textContent=b.name;labelHost.appendChild(e);b.lab=e;});
@@ -935,10 +1002,10 @@ var SPEEDS=[['Real time',1/86400],['1 day/s',1],['1 week/s',7],['1 month/s',30.4
 function minDist(){
   if(S.mode==='galaxy')return 25;
   if(S.mode==='stars')return .6;
-  if(S.mode==='world')return world?world.vr*(world.terr?1.004:1.03):6;
+  if(S.mode==='world')return world?(world.bh?5.5:world.vr*(world.terr?1.004:1.03)):6;
   return S.sel?(S.sel==='earth'?BY.earth.vr*1.2:(BY[S.sel].sc?BY[S.sel].vr*2.4:BY[S.sel].parent?BY[S.sel].vr*1.6:Math.max(BY[S.sel].vr*1.7,.35))):40;
 }
-function maxDist(){return S.mode==='galaxy'?800:(S.mode==='world'?260:(S.mode==='stars'?400:900));}
+function maxDist(){return S.mode==='galaxy'?800:(S.mode==='world'?(world&&world.bh?140:260):(S.mode==='stars'?400:900));}
 function defaultDist(id){var b=BY[id];return b.cam||(id==='sun'?24:Math.max(b.vr*5.5,2.2));}
 
 function select(id){
@@ -976,7 +1043,7 @@ function selectStar(id){
 function setMode(m,quiet){
   S.mode=m;sysGroup.visible=m==='system';galGroup.visible=m==='galaxy';worldGroup.visible=m==='world';starsGroup.visible=m==='stars';
   if(m==='galaxy'){S.sel=null;S.want=270;S.dist=Math.max(S.dist,160);S.target.set(0,0,0);S.trans=0;S.phi=1.0;}
-  else if(m==='world'&&world){S.sel=null;S.want=world.vr*2.6;S.dist=world.vr*9;S.target.set(0,0,0);S.trans=0;var sp=world.starPos.clone().normalize();S.phi=1.3;S.theta=Math.atan2(sp.z,sp.x)+.6;}
+  else if(m==='world'&&world){S.sel=null;S.want=world.vr*2.6;S.dist=world.vr*9;S.target.set(0,0,0);S.trans=0;var sp=world.starPos.clone().normalize();S.phi=1.3;S.theta=Math.atan2(sp.z,sp.x)+.6;if(world.bh){S.phi=world.exo.phi;S.theta=.7;}}
   else if(m==='stars'){S.sel=null;S.starSel=null;S.want=70;S.dist=Math.max(S.dist,140);S.target.set(0,0,0);S.trans=0;S.phi=1.0;}
   else if(m==='system'&&!quiet){S.sel=null;S.want=300;S.target.set(0,0,0);}
   youLab.style.display=m==='galaxy'?'block':'none';
@@ -1003,15 +1070,16 @@ function buildIndex(){
   STARS.forEach(function(x){if(x.flags.indexOf('n')>=0)addItem('star',x.id,itemHtml('rgb('+CLS_RGB[x.cls]+')',x.name,x.ly?x.ly+' ly':''),false);});
   addSec('Earth-like worlds');
   EXO.forEach(function(x){addItem('exo',x.id,itemHtml('#7fd6a6',x.name,x.ly),false);});
+  addSec('Black holes');addItem('bh','sgra',itemHtml('#ff9b3d','Sagittarius A*','27,000 ly'),false);addItem('bh','m87',itemHtml('#ff9b3d','M87*','55 million ly'),false);
   indexEl.addEventListener('click',function(ev){
     var t=ev.target.closest('.item');if(!t)return;
-    if(t.dataset.kind==='exo')flyTo(t.dataset.id);else if(t.dataset.kind==='star')selectStar(t.dataset.id);else select(t.dataset.id||null);
+    if(t.dataset.kind==='exo')flyTo(t.dataset.id);else if(t.dataset.kind==='bh')showBH(t.dataset.id==='m87'?BH_M87:BH_INFO);else if(t.dataset.kind==='star')selectStar(t.dataset.id);else select(t.dataset.id||null);
   });
 }
 function renderIndex(){
   Array.prototype.forEach.call(indexEl.querySelectorAll('.item'),function(e){
     var on;
-    if(e.dataset.kind==='exo')on=S.mode==='world'&&world&&world.exo&&world.exo.id===e.dataset.id;
+    if(e.dataset.kind==='exo'||e.dataset.kind==='bh')on=S.mode==='world'&&world&&world.exo&&world.exo.id===e.dataset.id;
     else if(e.dataset.kind==='star')on=S.mode==='stars'&&S.starSel===e.dataset.id;
     else on=S.mode==='system'&&((e.dataset.id||null)===S.sel);
     e.classList.toggle('sel',!!on);
@@ -1023,7 +1091,7 @@ function renderReadout(){
   if(S.mode==='galaxy'){
     k.textContent='Galaxy';n.textContent='Milky Way';
     p.textContent='A barred spiral galaxy. Every star you can see at night belongs to it, and the Sun sits in a minor arm about halfway out.';
-    rows=[['Diameter','about 100,000 light-years'],['Stars','100 to 400 billion'],['Sun’s distance from center','about 26,000 light-years'],['Sun’s orbit','about 230 million years'],['Known exoplanets','6,000+ confirmed (NASA Exoplanet Archive)'],['Nearest large galaxy','Andromeda, 2.5 million light-years']];
+    rows=[['Diameter','about 100,000 light-years'],['Stars','100 to 400 billion'],['Sun’s distance from center','about 26,000 light-years'],['Central black hole','Sagittarius A*, about 4.3 million Suns'],['Sun’s orbit','about 230 million years'],['Known exoplanets','6,000+ confirmed (NASA Exoplanet Archive)'],['Nearest large galaxy','Andromeda, 2.5 million light-years']];
     note='Artist’s model: the spiral is generated, not a star catalog.';
   }else if(S.mode==='stars'){
     var st=S.starSel?STAR_BY[S.starSel]:null;
@@ -1040,8 +1108,8 @@ function renderReadout(){
     }
   }else if(S.mode==='world'&&world){
     if(world.exo){
-      k.textContent=world.exo.kind;n.textContent=world.name;p.textContent=world.exo.blurb;rows=world.exo.facts;note='Only the measured values in the list come from published studies. No telescope has seen this planet’s surface, so its look here is an artist’s impression, not a photograph.';
-      note='Artist’s rendering from the planet’s known size; its real surface is unknown. Values are rounded catalog figures, so check the NASA Exoplanet Archive for current numbers.';
+      k.textContent=world.exo.kind;n.textContent=world.name;p.textContent=world.exo.blurb;rows=world.exo.facts;note=world.exo.note||'Only the measured values in the list come from published studies. No telescope has seen this planet’s surface, so its look here is an artist’s impression, not a photograph.';
+      if(!world.exo.note)note='Artist’s rendering from the planet’s known size; its real surface is unknown. Values are rounded catalog figures, so check the NASA Exoplanet Archive for current numbers.';
     }else{
       k.textContent=world.T.t;n.textContent=world.name;p.textContent=world.T.blurb;rows=world.facts;
       note='Fictional world generated from seed '+world.seed+'. Press N for another.';
@@ -1267,7 +1335,14 @@ function frame(){
   updateTerrain();updateRings();
   sky.position.copy(camera.position);stars.position.copy(camera.position);
   updateHud(dt);
-  renderer.render(scene,camera);
+  var bhOn=S.mode==='world'&&world&&world.bh,pr=Math.min(window.devicePixelRatio||1,bhOn?1:2);
+  if(renderer.getPixelRatio()!==pr){renderer.setPixelRatio(pr);resize();}
+  if(bhOn){
+    camera.updateMatrixWorld();var me=camera.matrixWorld.elements,U=bhMat.uniforms;
+    U.uCam.value.copy(camera.position);U.uR.value.set(me[0],me[1],me[2]);U.uU.value.set(me[4],me[5],me[6]);U.uF.value.set(-me[8],-me[9],-me[10]);
+    U.uTan.value=Math.tan(camera.fov*Math.PI/360);U.uAsp.value=camera.aspect;U.uTime.value=performance.now()/1000;
+    renderer.render(bhScene,bhCam);
+  }else renderer.render(scene,camera);
   requestAnimationFrame(frame);
 }
 
@@ -1798,7 +1873,7 @@ function startTour(kind,id){
 }
 /* what "Tour this" will do for the current view */
 function tourTarget(){
-  if(S.mode==='world'&&world&&world.exo)return {kind:'descent',id:world.exo.id,name:world.name};
+  if(S.mode==='world'&&world&&world.exo&&!world.bh)return {kind:'descent',id:world.exo.id,name:world.name};
   if(S.mode==='system'&&S.sel&&BY[S.sel])return {kind:'body',id:S.sel,name:BY[S.sel].name};
   if(S.mode==='stars'&&S.starSel){
     var hid=null;Object.keys(HOSTS).forEach(function(k){if(HOSTS[k]===S.starSel)hid=k;});
@@ -1931,16 +2006,16 @@ requestAnimationFrame(frame);
 })();
 
 /* ---------- What's new: curated by a weekly check of NASA sources ---------- */
-var NEWS_ASOF='2026-11-30',EXO_COUNT=6473;
+var NEWS_ASOF='2026-12-07',EXO_COUNT=6476;
 var NEWS=[
+ {d:'2026-12-03',t:'The Gaia mission’s fourth data release is out. It brings the first big set of exoplanet candidates found by measuring tiny stellar wobbles, mostly giant planets far from their stars. The archive team is still folding the new data in.',u:'https://exoplanetarchive.ipac.caltech.edu/docs/GaiaMission.html#dr4'},
+ {d:'2026-12-03',t:'Three more planets were added to the NASA Exoplanet Archive: HD 112987 b, HIP 88962 b and TOI-6981 b. The confirmed total now stands at 6,476.',u:'https://exoplanetarchive.ipac.caltech.edu/docs/exonews_archive.html'},
  {d:'2026-11-25',t:'NASA’s Europa Clipper is set to swing past Earth on 3 December, about 3,100 to 3,400 km up, using our gravity to speed toward Jupiter, where it arrives in April 2030. The pass also lets the team calibrate its instruments.',u:'https://science.nasa.gov/blogs/europa-clipper/2026/11/25/nasas-europa-clipper-zooming-by-earth-on-way-to-jupiters-icy-moon/'},
  {d:'2026-11-19',t:'Four more planets joined the NASA Exoplanet Archive, among them RX J0534 b, along with 21 new transmission spectra. The candidate Gl 48 b was reclassified as a false positive.',u:'https://exoplanetarchive.ipac.caltech.edu/docs/exonews_archive.html'},
  {d:'2026-11-18',t:'Voyager 1 reached a distance of one light-day from Earth, about 25.9 billion km, so a radio signal now needs a full day to reach it.',u:'https://svs.gsfc.nasa.gov/15120'},
  {d:'2026-11-12',t:'Six new planets added to the NASA Exoplanet Archive, including two around KMT-2026-BLG-0083L, a rare multi-planet system found by gravitational microlensing. JWST also gave two new spectra of WASP-107 b.',u:'https://exoplanetarchive.ipac.caltech.edu/docs/exonews_archive.html'},
  {d:'2026-11-05',t:'Thirteen new planets in one week, one in an unusual orbit around a very hot star. The archive total reached 6,445 confirmed planets.',u:'https://exoplanetarchive.ipac.caltech.edu/docs/exonews_archive.html'},
- {d:'2026-09-14',t:'Eight planets joined the archive in one week, including HD 50554 c and d, TOI-3053 b, TOI-3278 b and TOI-4409 b.',u:'https://astrobiology.com/2026/09/14/eight-new-planets-join-the-nasa-exoplanet-archive/'},
- {d:'2026-03-19',t:'A Royal Astronomical Society paper catalogued 45 rocky exoplanets in the classic habitable zone and 24 more in a stricter zone.',u:'https://www.ibtimes.co.uk/astronomers-identify-45-exoplanets-prime-candidates-life-1788250'},
- {d:'2026-04-01',t:'Artemis II was targeted to launch on a 10-day crewed flight around the Moon (Wiseman, Glover, Koch, Hansen).',u:'https://www.astronomy.com/whats-launching-this-week/artemis-2-set-to-lift-off-wednesday/'}
+ {d:'2026-09-14',t:'Eight planets joined the archive in one week, including HD 50554 c and d, TOI-3053 b, TOI-3278 b and TOI-4409 b.',u:'https://astrobiology.com/2026/09/14/eight-new-planets-join-the-nasa-exoplanet-archive/'}
 ];
 (function(){
   var b=document.getElementById('newsBtn'),p=document.getElementById('news');
